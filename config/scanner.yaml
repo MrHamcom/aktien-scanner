@@ -50,9 +50,26 @@ value_trap_filters:
   dilution_action: exclude
 
 ranking:
+  # Percentile ranks are formed within sector x region; groups with fewer than
+  # min_peer_group_size stocks (with a value for the metric) fall back to the sector worldwide.
   peer_group: [sector, region]
   min_peer_group_size: 10
   fallback_peer_group: [sector]
+  # Factor score = mean of the percentile ranks of its metrics (concept, sections 3 and 4).
+  # Dividend metrics are ranked among dividend payers only.
+  factors:
+    value:    {earnings_yield: higher, fcf_yield: higher}
+    quality:  {roic: higher, piotroski: higher, net_debt_to_ebitda: lower}
+    momentum: {momentum_12_1: higher, sma200_distance: higher}
+    dividend: {dividend_yield: higher, dividend_streak: higher, dividend_growth: higher,
+               payout_fcf: lower}
+  # Dividend traps (concept, section 4): excluded in the profile "Dividende", flagged elsewhere
+  dividend_trap_flags:
+    - dividend_yield_high
+    - dividend_not_covered
+    - dividend_cut
+    - dividend_suspended
+    - dividend_share_funded
 
 profiles:
   # Decision 3

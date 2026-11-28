@@ -63,6 +63,22 @@ class Ranking(_Strict):
     peer_group: list[Literal["sector", "region"]]
     min_peer_group_size: int = Field(ge=2)
     fallback_peer_group: list[Literal["sector", "region"]]
+    # factor -> metric -> direction ("higher" or "lower" is better)
+    factors: dict[str, dict[str, Literal["higher", "lower"]]]
+    # flags that count as a dividend trap (excluded in profiles with exclude_dividend_traps)
+    dividend_trap_flags: list[str] = Field(default_factory=list)
+
+    @field_validator("factors")
+    @classmethod
+    def _check_factors(
+        cls, factors: dict[str, dict[str, str]]
+    ) -> dict[str, dict[str, str]]:
+        if set(factors) != set(FACTORS):
+            raise ValueError(f"factors must contain exactly {list(FACTORS)}, got {sorted(factors)}")
+        empty = [f for f, metrics in factors.items() if not metrics]
+        if empty:
+            raise ValueError(f"factors without metrics: {empty}")
+        return factors
 
 
 class Profile(_Strict):

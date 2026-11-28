@@ -84,6 +84,33 @@ CREATE TABLE IF NOT EXISTS evaluations (
     evaluated_at    TEXT    NOT NULL,
     PRIMARY KEY (run_id, key)
 );
+
+CREATE TABLE IF NOT EXISTS scorings (
+    run_id          INTEGER PRIMARY KEY REFERENCES runs(id),
+    config_version  INTEGER NOT NULL,
+    scored_at       TEXT    NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS scores (
+    run_id          INTEGER NOT NULL REFERENCES runs(id),
+    key             TEXT    NOT NULL,
+    factors         TEXT    NOT NULL,   -- JSON: factor -> score 0..100 or null
+    metrics         TEXT    NOT NULL,   -- JSON: metric -> [value, percentile, level, group size]
+    PRIMARY KEY (run_id, key)
+);
+
+CREATE TABLE IF NOT EXISTS rankings (
+    run_id          INTEGER NOT NULL REFERENCES runs(id),
+    profile         TEXT    NOT NULL,
+    key             TEXT    NOT NULL,
+    rank            INTEGER,            -- null: not part of this profile
+    score           REAL,
+    weights         TEXT    NOT NULL,   -- JSON: effective factor weights (sum 1)
+    excluded        TEXT,               -- reason code if not part of the profile
+    detail          TEXT,
+    PRIMARY KEY (run_id, profile, key)
+);
+CREATE INDEX IF NOT EXISTS rankings_rank ON rankings(run_id, profile, rank);
 """
 
 # Columns added after the first release; added to existing databases on connect.
@@ -466,3 +493,126 @@ def load_raw_many(raw_ids: list[int], db_path: Path | None = None) -> dict[int, 
             ):
                 result[int(raw_id)] = decode_payload(payload)
     return result
+
+
+# --- scoring --------------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class ScoreRow:
+    key: str
+    factors: dict[str, float | None]
+    metrics: dict[str, tuple[float | None, float | None, str | None, int]]
+
+
+@dataclass(frozen=True)
+class RankingRow:
+    profile: str
+    key: str
+    rank: int | None
+    score: float | None
+    weights: dict[str, float]
+    excluded: str | None
+    detail: str | None
+
+
+@dataclass(frozen=True)
+class ScoringInfo:
+    run_id: int
+    config_version: int
+    scored_at: datetime
+
+
+def save_scores(run_id: int, config_version: int, scores: list[ScoreRow],
+                rankings: list[RankingRow], db_path: Path | None = None) -> None:
+    """Replace the scores and rankings of a run (scoring can be repeated without refetching)."""
+    with connect(db_path) as conn:
+        for table in ("scores", "rankings", "scorings"):
+            conn.execute(f"DELETE FROM {table} WHERE run_id = ?", (run_id,))
+        conn.executemany(
+            "INSERT INTO scores (run_id, key, factors, metrics) VALUES (?, ?, ?, ?)",
+            [(run_id, r.key, json.dumps(r.factors), json.dumps(r.metrics)) for r in scores],
+        )
+        conn.executemany(
+            "INSERT INTO rankings (run_id, profile, key, rank, score, weights, excluded, detail)"
+            " VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+            [(run_id, r.profile, r.key, r.rank, r.score, json.dumps(r.weights), r.excluded,
+              r.detail) for r in rankings],
+        )
+        conn.execute("INSERT INTO scorings (run_id, config_version, scored_at) VALUES (?, ?, ?)",
+                     (run_id, config_version, _now()))
+
+
+def get_scoring_info(run_id: int, db_path: Path | None = None) -> ScoringInfo | None:
+    with connect(db_path) as conn:
+        row = conn.execute("SELECT run_id, config_version, scored_at FROM scorings"
+                           " WHERE run_id = ?", (run_id,)).fetchone()
+    if row is None:
+        return None
+    return ScoringInfo(int(row[0]), int(row[1]), datetime.fromisoformat(row[2]))
+
+
+def get_scores(run_id: int, db_path: Path | None = None) -> dict[str, ScoreRow]:
+    with connect(db_path) as conn:
+        rows = conn.execute("SELECT key, factors, metrics FROM scores WHERE run_id = ?",
+                            (run_id,)).fetchall()
+    result = {}
+    for key, factors, metrics in rows:
+        result[key] = ScoreRow(key=key, factors=json.loads(factors),
+                               metrics={m: tuple(v) for m, v in json.loads(metrics).items()})
+    return result
+
+
+def get_rankings(run_id: int, profile: str | None = None,
+                 db_path: Path | None = None) -> list[RankingRow]:
+    query = ("SELECT profile, key, rank, score, weights, excluded, detail FROM rankings"
+             " WHERE run_id = ?")
+    params: list[Any] = [run_id]
+    if profile is not None:
+        query += " AND profile = ?"
+        params.append(profile)
+    query += " ORDER BY profile, rank IS NULL, rank, key"
+    with connect(db_path) as conn:
+        rows = conn.execute(query, params).fetchall()
+    return [RankingRow(profile=r[0], key=r[1], rank=r[2], score=r[3], weights=json.loads(r[4]),
+                       excluded=r[5], detail=r[6]) for r in rows]
+
+
+def evaluated_runs(db_path: Path | None = None) -> list[int]:
+    """Runs with stored evaluations, newest first."""
+    with connect(db_path) as conn:
+        rows = conn.execute("SELECT DISTINCT run_id FROM evaluations ORDER BY run_id DESC"
+                            ).fetchall()
+    return [int(r[0]) for r in rows]
+
+
+def get_evaluation(run_id: int, key: str, db_path: Path | None = None) -> EvaluationRow | None:
+    with connect(db_path) as conn:
+        r = conn.execute(
+            "SELECT key, status, reason, detail, issues, flags, metrics FROM evaluations"
+            " WHERE run_id = ? AND key = ?", (run_id, key)).fetchone()
+    if r is None:
+        return None
+    return EvaluationRow(key=r[0], status=r[1], reason=r[2], detail=r[3],
+                         issues=[tuple(i) for i in json.loads(r[4])], flags=json.loads(r[5]),
+                         metrics=json.loads(r[6]))
+
+
+def get_stock_rankings(run_id: int, key: str, db_path: Path | None = None
+                       ) -> dict[str, RankingRow]:
+    """profile -> ranking row of one stock."""
+    with connect(db_path) as conn:
+        rows = conn.execute(
+            "SELECT profile, key, rank, score, weights, excluded, detail FROM rankings"
+            " WHERE run_id = ? AND key = ?", (run_id, key)).fetchall()
+    return {r[0]: RankingRow(profile=r[0], key=r[1], rank=r[2], score=r[3],
+                             weights=json.loads(r[4]), excluded=r[5], detail=r[6])
+            for r in rows}
+
+
+def ranked_counts(run_id: int, db_path: Path | None = None) -> dict[str, int]:
+    """profile -> number of ranked stocks."""
+    with connect(db_path) as conn:
+        rows = conn.execute("SELECT profile, COUNT(*) FROM rankings WHERE run_id = ?"
+                            " AND rank IS NOT NULL GROUP BY profile", (run_id,)).fetchall()
+    return {r[0]: int(r[1]) for r in rows}

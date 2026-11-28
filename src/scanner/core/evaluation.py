@@ -28,6 +28,7 @@ class EvaluationSummary:
     total: int = 0
     rated: int = 0
     by_stage: Counter = field(default_factory=Counter)
+    ranked: dict[str, int] = field(default_factory=dict)  # profile -> ranked stocks
 
     @property
     def message(self) -> str:
@@ -142,6 +143,10 @@ def evaluate_run(
     for ev in evaluations:
         summary.by_stage[ev.status] += 1
     summary.rated = summary.by_stage[RATED]
+    if summary.rated:
+        from scanner.core.scoring import score_run
+
+        summary.ranked = score_run(run_id, config, db_path).profiles
     return summary
 
 

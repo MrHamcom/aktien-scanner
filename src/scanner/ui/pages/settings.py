@@ -6,14 +6,9 @@ from nicegui import ui
 
 from scanner.config import FACTORS, ScannerConfig
 from scanner.paths import config_path
+from scanner.ui.labels import FACTOR_LABELS, METRICS
 from scanner.ui.layout import page_title
 
-FACTOR_LABELS = {
-    "value": "Bewertung",
-    "quality": "Qualität",
-    "momentum": "Momentum",
-    "dividend": "Dividende",
-}
 NON_PAYER_LABELS = {
     "redistribute": "Gewicht auf übrige Faktoren verteilt",
     "lowest": "niedrigster Dividenden-Score",
@@ -69,7 +64,17 @@ def render(config: ScannerConfig) -> None:
             )
             _row("Ausgeschlossene Sektoren", ", ".join(rule.excluded_sectors))
             _row("Vergleichsgruppe", "Sektor × Region")
-            _row("Mindestgröße Gruppe", f"{config.ranking.min_peer_group_size} Titel")
+            _row("Mindestgröße Gruppe", f"{config.ranking.min_peer_group_size} Titel, sonst "
+                 "Sektor weltweit")
+
+        with ui.card().classes("as-card p-6 gap-1"):
+            ui.label("Kennzahlen je Faktor").classes("text-lg font-medium mb-2")
+            for factor, metrics in config.ranking.factors.items():
+                parts = [f"{METRICS.get(m, (m, ''))[0]} ({'↑' if d == 'higher' else '↓'})"
+                         for m, d in metrics.items()]
+                _row(FACTOR_LABELS[factor], ", ".join(parts))
+            ui.label("↑ höher ist besser · ↓ niedriger ist besser · Faktor = Mittel der "
+                     "Perzentile seiner Kennzahlen").classes("text-xs as-muted mt-2")
 
         traps = config.value_trap_filters
         with ui.card().classes("as-card p-6 gap-1"):

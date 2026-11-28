@@ -71,6 +71,36 @@ def _evaluate(run_id: int | None) -> int:
     print(f"Lauf {run.id}: {summary.message}")
     for stage, count in summary.by_stage.most_common():
         print(f"  {stage:<14} {count:>5}")
+    for key, count in summary.ranked.items():
+        print(f"  Rangliste {config.profiles[key].label}: {count} Aktien")
+    return 0
+
+
+def _top(run_id: int | None, profile: str, count: int) -> int:
+    """Print the top of a ranking (for quick checks without the UI)."""
+    from scanner.core.scoring import score_run
+
+    config = load_config()
+    if profile not in config.profiles:
+        print(f"Unbekanntes Profil: {profile}. Möglich: {', '.join(config.profiles)}")
+        return 2
+    run = store.get_run(run_id) if run_id else store.latest_run()
+    if run is None or not store.get_evaluations(run.id):
+        print("Kein bewerteter Lauf gefunden")
+        return 1
+    if store.get_scoring_info(run.id) is None:
+        score_run(run.id, config)
+    entries = {e.yahoo_ticker: e for e in store.get_start_list(run.id) if e.yahoo_ticker}
+    scores = store.get_scores(run.id)
+    rows = [r for r in store.get_rankings(run.id, profile) if r.rank is not None][:count]
+    print(f"Lauf {run.id}, Profil {config.profiles[profile].label}")
+    for r in rows:
+        e = entries.get(r.key)
+        f = scores[r.key].factors
+        parts = " ".join(f"{k[:3]} {'–' if f.get(k) is None else f'{f[k]:3.0f}'}"
+                         for k in ("value", "quality", "momentum", "dividend"))
+        print(f"{r.rank:>4} {r.score:5.1f}  {r.key:<12} {(e.name if e else '')[:28]:<28} "
+              f"{(e.region if e else '')[:12]:<12} {parts}")
     return 0
 
 
@@ -145,6 +175,10 @@ def main(argv: list[str] | None = None) -> None:
     run_parser.add_argument("--resume", type=int, help="Lauf-Nummer fortsetzen")
     eval_parser = sub.add_parser("evaluate", help="Kennzahlen eines Laufs neu berechnen")
     eval_parser.add_argument("run", nargs="?", type=int, help="Lauf-Nummer (Standard: letzter)")
+    top_parser = sub.add_parser("top", help="Spitze einer Rangliste anzeigen")
+    top_parser.add_argument("--run", type=int, help="Lauf-Nummer (Standard: letzter)")
+    top_parser.add_argument("--profile", default="overall", help="overall oder dividend")
+    top_parser.add_argument("-n", type=int, default=20, help="Anzahl")
     cc_parser = sub.add_parser("crosscheck", help="Gegenprobe US-Werte mit SEC EDGAR")
     cc_parser.add_argument("--run", type=int, help="Lauf-Nummer (Standard: letzter)")
     cc_parser.add_argument("--sample", type=int, default=30, help="Anzahl US-Aktien")
@@ -160,6 +194,8 @@ def main(argv: list[str] | None = None) -> None:
         sys.exit(_run(args.scope, args.resume))
     if args.command == "evaluate":
         sys.exit(_evaluate(args.run))
+    if args.command == "top":
+        sys.exit(_top(args.run, args.profile, args.n))
     if args.command == "crosscheck":
         sys.exit(_crosscheck(args.run, args.sample))
     if args.command == "export-db":

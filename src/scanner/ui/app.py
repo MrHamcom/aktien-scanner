@@ -11,7 +11,7 @@ from scanner.config import ConfigError, ScannerConfig, load_config, load_exchang
 from scanner.core import store
 from scanner.core.jobs import JobManager
 from scanner.ui.layout import frame
-from scanner.ui.pages import data_quality, overview, ranking, settings
+from scanner.ui.pages import data_quality, overview, ranking, settings, stock
 
 
 def register_pages(config: ScannerConfig, jobs: JobManager) -> None:
@@ -23,9 +23,14 @@ def register_pages(config: ScannerConfig, jobs: JobManager) -> None:
             overview.render(config, jobs)
 
     @ui.page("/rangliste")
-    def _ranking() -> None:
+    def _ranking(run: int | None = None, profile: str | None = None) -> None:
         with frame("/rangliste", config):
-            ranking.render(config)
+            ranking.render(config, run, profile)
+
+    @ui.page("/aktie/{key}")
+    def _stock(key: str, run: int | None = None, profile: str | None = None) -> None:
+        with frame("/rangliste", config):
+            stock.render(config, key, run, profile)
 
     @ui.page("/datenqualitaet")
     def _data_quality(run: int | None = None) -> None:

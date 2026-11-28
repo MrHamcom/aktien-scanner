@@ -4,7 +4,7 @@ Durchsucht ein Welt-Aktienuniversum und erstellt Ranglisten nach **Bewertung, Qu
 
 > **Handelt nicht.** Kein Broker, keine Orders. Ergebnisse sind Entwicklungsdaten, keine Anlageberatung.
 
-Stand: Subphase A (Grundgerüst). Die Oberfläche startet; Datenabruf, Kennzahlen und Ranglisten folgen in den Subphasen B–D.
+Stand: Subphase D (Rangliste und Aktiendetail). Datenabruf, Kennzahlen, Datenprüfung und Ranglisten sind umgesetzt.
 
 ## Einmalige Einrichtung (Windows mit WSL2/Ubuntu 24.04)
 
@@ -43,6 +43,9 @@ Das Skript
   3. *Vollständig* – alle Aktien der Startliste, mehrere Stunden (über Nacht)
 - **Abbrechen / Fortsetzen:** Ein abgebrochener oder wegen Abrufsperren gestoppter Lauf lässt sich in der Übersicht fortsetzen; bereits geladene Daten werden nicht erneut abgerufen. Das gilt auch, wenn das Programm während eines Laufs geschlossen wurde.
 - **Bewertung:** Am Ende jedes Laufs werden Kennzahlen berechnet und geprüft. Datenqualität → „Bewertung & Ausschlüsse“ zeigt je Region, wer bewertbar ist und warum andere herausfallen. Neu rechnen ohne Datenabruf: `~/aktien-scanner/.venv/bin/scanner evaluate`.
+- **Rangliste:** Umschalter „Gesamt“ / „Dividende“, Faktor-Scores als Balken (Perzentil 0–100 je Sektor × Region), Warnhinweise (orange) und Datenhinweise (grau), Filter nach Region, Sektor und Warnhinweisen, Suche, CSV-Export (Excel-tauglich). Darunter: Anteil der Regionen in den Top 20. Zeile anklicken → Aktiendetail.
+- **Aktiendetail:** Rang in beiden Profilen, „Warum dieser Rang?“ (Beitrag je Faktor), alle Kennzahlen mit Perzentil, Warnhinweise mit Erklärung, Kursverlauf 1 Jahr mit 200-Tage-Linie, Dividendenhistorie.
+- Die Rangliste wird am Ende jeder Bewertung berechnet und gespeichert. Ältere bewertete Läufe werden beim ersten Öffnen nachberechnet – ohne Datenabruf.
 - **Gegenprobe USA:** braucht in `~/aktien-scanner/.env` die Zeile `SEC_USER_AGENT="Vorname Nachname email@beispiel.de"`; dann Datenqualität → „Gegenprobe USA“ → „Gegenprobe starten“.
 - **Datenqualität:** zeigt je Region, wie viele Aktien vollständige Daten haben, und warum etwas fehlt (unbekannter Ticker, Börse ohne Zuordnung, keine Daten).
 
@@ -52,7 +55,7 @@ Das Skript
 config/scanner.yaml   Regeln, Schwellen, Gewichte (einzige Stelle für Einstellungen)
 src/scanner/core/     Rechen-Engine – kennt die Oberfläche nicht
 src/scanner/ui/       Oberfläche (NiceGUI)
-src/scanner/cli.py    Hilfsbefehle: check, run, evaluate, crosscheck, export-db
+src/scanner/cli.py    Hilfsbefehle: check, run, evaluate, top, crosscheck, export-db
 config/exchanges.yaml Börsenname → Yahoo-Tickerformat
 tests/                Unit-Tests
 install.sh            einmalige Einrichtung
@@ -71,4 +74,5 @@ exports/              CSV-Exporte (nicht im Repo)
 | Selbsttest schlägt fehl | Ausgabe von `~/aktien-scanner/.venv/bin/scanner check` an Claude schicken |
 | Startliste lässt sich nicht laden | Holdings-CSV des iShares MSCI ACWI ETF (ACWI) auf ishares.com über „Detaillierte Positionen“ herunterladen und als `~/aktien-scanner/data/start_list.csv` speichern – die Datei hat Vorrang vor dem Download |
 | „Yahoo sperrt die Abrufe“ | Lauf ist gestoppt, nicht verloren. Einige Stunden warten, dann „Fortsetzen“ |
+| Rangliste ohne Oberfläche prüfen | `~/aktien-scanner/.venv/bin/scanner top --profile overall -n 20` (oder `--profile dividend`) |
 | Viele „Börse ohne Zuordnung“ | Seite Datenqualität als Screenshot an Claude schicken – die Zuordnung in `config/exchanges.yaml` wird ergänzt |

@@ -17,6 +17,7 @@ from scanner.core.universe import scope_labels
 from scanner.core.validate import RATED, STAGES
 from scanner.paths import env_value
 from scanner.ui import format as fmt
+from scanner.ui.labels import FLAG_TEXT
 from scanner.ui.layout import empty_state, page_title
 
 PRICE_TARGET = 0.95       # Subphase B: price data for >= 95 % of the start list
@@ -73,21 +74,6 @@ REASON_TEXT = {
     "market_cap_below": "Börsenwert unter Schwelle",
     "turnover_below": "Tagesumsatz unter Schwelle",
     "second_share_class": "weitere Aktiengattung",
-    "negative_fcf": "Free Cashflow negativ (2 von 3 Jahren)",
-    "altman_z_low": "Altman-Z unter Schwelle",
-    "dilution": "Verwässerung über Schwelle",
-}
-FLAG_TEXT = {
-    "dividend_cut": "Dividende gekürzt",
-    "dividend_suspended": "Dividende ausgesetzt",
-    "dividend_yield_high": "Dividendenrendite über 10 %",
-    "dividend_not_covered": "Dividende nicht durch Free Cashflow gedeckt",
-    "dividend_share_funded": "Aktienanzahl steigt trotz Dividende",
-    "dividend_history_short": "Dividendenhistorie kurz",
-    "debt_row_missing": "keine Schulden-Zeile (als 0 gewertet)",
-    "fcf_history_short": "Free-Cashflow-Historie kürzer als 3 Jahre",
-    "altman_unavailable": "Altman-Z nicht berechenbar (Filter übersprungen)",
-    "roic_capped": "Kapitalrendite begrenzt (mehr Kasse als Kapital)",
     "negative_fcf": "Free Cashflow negativ (2 von 3 Jahren)",
     "altman_z_low": "Altman-Z unter Schwelle",
     "dilution": "Verwässerung über Schwelle",

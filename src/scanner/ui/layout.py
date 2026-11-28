@@ -78,7 +78,7 @@ def frame(active: str, config: ScannerConfig) -> Iterator[None]:
             )
             ui.label("Keine Anlageberatung").classes("text-xs as-muted")
 
-    with ui.column().classes("w-full max-w-6xl mx-auto p-6 gap-6"):
+    with ui.column().classes("w-full max-w-7xl mx-auto p-6 gap-6"):
         yield
 
 
