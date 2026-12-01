@@ -51,15 +51,21 @@ def _metric_value_text(metric: str, value: float | None, metrics: dict) -> str:
     return metric_value(metric, value)
 
 
-def _factor_card(config: ScannerConfig, detail: report.StockDetail, factor: str) -> None:
+def _factor_card(config: ScannerConfig, detail: report.StockDetail, factor: str,
+                 profile: str) -> None:
     metrics = detail.evaluation.metrics
+    row = detail.rankings.get(profile)
+    profile_ranks = row.metrics if row and row.rank else {}
     factor_score = detail.score.factors.get(factor) if detail.score else None
+    if row and row.rank and row.factors.get(factor) is not None:
+        factor_score = row.factors[factor]
     with ui.card().classes("as-card p-5 gap-2"):
         with ui.row().classes("w-full items-baseline justify-between"):
             ui.label(FACTOR_LABELS[factor]).classes("text-lg font-medium")
             ui.label(score(factor_score)).classes("as-kpi")
         for metric, direction in config.ranking.factors[factor].items():
-            ranked = detail.score.metrics.get(metric) if detail.score else None
+            ranked = profile_ranks.get(metric) or (
+                detail.score.metrics.get(metric) if detail.score else None)
             with ui.row().classes("w-full items-center no-wrap gap-3"):
                 with ui.column().classes("flex-1 gap-0"):
                     ui.label(METRICS.get(metric, (metric, ""))[0]).classes("text-sm")
@@ -67,6 +73,8 @@ def _factor_card(config: ScannerConfig, detail: report.StockDetail, factor: str)
                             else "↓ niedriger ist besser")
                     if ranked and ranked[2]:
                         hint += f" · verglichen mit {ranked[3]} Aktien"
+                        if metric in profile_ranks:
+                            hint += " des Profils"
                     ui.label(hint).classes("text-xs as-muted")
                 ui.label(_metric_value_text(metric, metrics.get(metric), metrics)).classes(
                     "w-32 text-right font-medium")
@@ -90,7 +98,8 @@ def _why(config: ScannerConfig, detail: report.StockDetail, profile: str) -> Non
             "text-sm")
         for factor in FACTORS:
             weight = row.weights.get(factor)
-            factor_score = detail.score.factors.get(factor)
+            factor_score = (row.factors.get(factor) if row.factors
+                            else detail.score.factors.get(factor))
             with ui.row().classes("w-full items-center no-wrap gap-3"):
                 ui.label(FACTOR_LABELS[factor]).classes("w-28 shrink-0")
                 if weight is None or factor_score is None:
@@ -103,7 +112,8 @@ def _why(config: ScannerConfig, detail: report.StockDetail, profile: str) -> Non
                     "rounded size=12px").classes("flex-1")
                 ui.label(f"{decimal(factor_score)} × {decimal(weight * 100)} % = "
                          f"{decimal(contribution)}").classes("w-52 text-right text-sm")
-        ranked = [(m, v[1]) for m, v in detail.score.metrics.items() if v[1] is not None]
+        merged = {**detail.score.metrics, **row.metrics}
+        ranked = [(m, v[1]) for m, v in merged.items() if v[1] is not None]
         ranked.sort(key=lambda item: item[1])
         if len(ranked) >= 4:
             strong = ", ".join(f"{METRICS[m][0]} ({p:.0f})" for m, p in ranked[-2:][::-1])
@@ -229,10 +239,14 @@ def render(config: ScannerConfig, key: str, run_id: int | None = None,
                 "text-xs as-muted")
 
     if detail.score:
+        ui.toggle({k: f"Sicht „{p.label}“" for k, p in config.profiles.items()}, value=profile,
+                  on_change=lambda e: ui.navigate.to(
+                      f"/aktie/{quote(key, safe='')}?run={detail.run_id}&profile={e.value}")
+                  ).props("unelevated rounded no-caps")
         _why(config, detail, profile)
         with ui.grid(columns="repeat(auto-fit, minmax(420px, 1fr))").classes("w-full gap-4"):
             for factor in FACTORS:
-                _factor_card(config, detail, factor)
+                _factor_card(config, detail, factor, profile)
 
     with ui.card().classes("as-card w-full p-6 gap-2"):
         ui.label("Warnhinweise und Datenhinweise").classes("text-lg font-medium")

@@ -66,6 +66,7 @@ class StockScore:
     flags: list[str] = field(default_factory=list)
     metrics: dict[str, MetricRank] = field(default_factory=dict)
     factors: dict[str, float | None] = field(default_factory=dict)
+    values: dict[str, float | None] = field(default_factory=dict)  # as ranked (inf allowed)
 
     @property
     def peer_level(self) -> str | None:
@@ -83,6 +84,8 @@ class ProfileResult:
     weights: dict[str, float]  # effective weights used, summing to 1 (empty if excluded)
     excluded: str | None = None  # reason code from NOT_IN_PROFILE
     detail: str = ""
+    factors: dict[str, float | None] = field(default_factory=dict)  # factor scores used
+    metrics: dict[str, MetricRank] = field(default_factory=dict)  # profile-specific ranks
 
 
 @dataclass
@@ -115,6 +118,54 @@ def _metric_value(metric: str, metrics: dict[str, float | None], is_payer: bool,
     return float(raw)
 
 
+def rank_metric(stocks: list[StockScore], metric: str, direction: str,
+                config: ScannerConfig) -> dict[str, MetricRank]:
+    """Percentile of one metric for each of `stocks`, within sector x region with fallback."""
+    ranking = config.ranking
+
+    def group_key(stock: StockScore, dims: list[str]) -> tuple[str, ...]:
+        return tuple(getattr(stock, d) for d in dims)
+
+    primary: dict[tuple[str, ...], list[float]] = defaultdict(list)
+    fallback: dict[tuple[str, ...], list[float]] = defaultdict(list)
+    everyone: list[float] = []
+    for stock in stocks:
+        v = stock.values.get(metric)
+        if v is None:
+            continue
+        primary[group_key(stock, ranking.peer_group)].append(v)
+        fallback[group_key(stock, ranking.fallback_peer_group)].append(v)
+        everyone.append(v)
+    for group in (*primary.values(), *fallback.values(), everyone):
+        group.sort()
+    result: dict[str, MetricRank] = {}
+    for stock in stocks:
+        v = stock.values.get(metric)
+        if v is None:
+            result[stock.key] = MetricRank(value=None, percentile=None)
+            continue
+        candidates = (
+            (LEVEL_PRIMARY, primary[group_key(stock, ranking.peer_group)]),
+            (LEVEL_FALLBACK, fallback[group_key(stock, ranking.fallback_peer_group)]),
+        )
+        level, ordered = LEVEL_ALL, everyone
+        for name, group in candidates:
+            if len(group) >= ranking.min_peer_group_size:
+                level, ordered = name, group
+                break
+        p = percentile(v, ordered)
+        if direction == "lower":
+            p = 100.0 - p
+        result[stock.key] = MetricRank(None if math.isinf(v) else v, p, level, len(ordered))
+    return result
+
+
+def _factor_score(metrics: dict[str, MetricRank], factor_metrics: dict[str, str]
+                  ) -> float | None:
+    ps = [metrics[m].percentile for m in factor_metrics if metrics[m].percentile is not None]
+    return sum(ps) / len(ps) if ps else None
+
+
 def score_stocks(
     rows: list[store.EvaluationRow],
     entries: dict[str, store.StartListEntry],
@@ -124,7 +175,6 @@ def score_stocks(
     ranking = config.ranking
     dividend_metrics = set(ranking.factors["dividend"])
     stocks: list[StockScore] = []
-    values: dict[str, dict[str, float | None]] = {}
     for row in rows:
         if row.status != RATED:
             continue
@@ -139,54 +189,19 @@ def score_stocks(
             is_payer=is_payer, dividend_streak=float(row.metrics.get("dividend_streak") or 0),
             flags=list(row.flags),
         )
-        stocks.append(stock)
-        values[row.key] = {
+        stock.values = {
             metric: _metric_value(metric, row.metrics, is_payer, dividend_metrics)
             for factor_metrics in ranking.factors.values() for metric in factor_metrics
         }
-
-    def group_key(stock: StockScore, dims: list[str]) -> tuple[str, ...]:
-        return tuple(getattr(stock, d) for d in dims)
+        stocks.append(stock)
 
     for factor_metrics in ranking.factors.values():
         for metric, direction in factor_metrics.items():
-            primary: dict[tuple[str, ...], list[float]] = defaultdict(list)
-            fallback: dict[tuple[str, ...], list[float]] = defaultdict(list)
-            everyone: list[float] = []
-            for stock in stocks:
-                v = values[stock.key][metric]
-                if v is None:
-                    continue
-                primary[group_key(stock, ranking.peer_group)].append(v)
-                fallback[group_key(stock, ranking.fallback_peer_group)].append(v)
-                everyone.append(v)
-            for group in (*primary.values(), *fallback.values(), everyone):
-                group.sort()
-            for stock in stocks:
-                v = values[stock.key][metric]
-                if v is None:
-                    stock.metrics[metric] = MetricRank(value=None, percentile=None)
-                    continue
-                candidates = (
-                    (LEVEL_PRIMARY, primary[group_key(stock, ranking.peer_group)]),
-                    (LEVEL_FALLBACK, fallback[group_key(stock, ranking.fallback_peer_group)]),
-                )
-                level, ordered = LEVEL_ALL, everyone
-                for name, group in candidates:
-                    if len(group) >= ranking.min_peer_group_size:
-                        level, ordered = name, group
-                        break
-                p = percentile(v, ordered)
-                if direction == "lower":
-                    p = 100.0 - p
-                stored = None if math.isinf(v) else v
-                stock.metrics[metric] = MetricRank(stored, p, level, len(ordered))
-
+            for key, rank in rank_metric(stocks, metric, direction, config).items():
+                next(st for st in stocks if st.key == key).metrics[metric] = rank
     for stock in stocks:
         for factor, factor_metrics in ranking.factors.items():
-            ps = [stock.metrics[m].percentile for m in factor_metrics
-                  if stock.metrics[m].percentile is not None]
-            stock.factors[factor] = sum(ps) / len(ps) if ps else None
+            stock.factors[factor] = _factor_score(stock.metrics, factor_metrics)
     return stocks
 
 
@@ -199,12 +214,12 @@ def rank_profile(
     """Ranked list for one profile; stocks outside the profile carry the reason."""
     trap_flags = set(config.ranking.dividend_trap_flags)
     total = sum(profile.weights.values())
-    scored: list[tuple[float, str, dict[str, float]]] = []
     excluded: list[ProfileResult] = []
 
     def leave_out(stock: StockScore, reason: str, detail: str = "") -> None:
         excluded.append(ProfileResult(profile_key, stock.key, None, None, {}, reason, detail))
 
+    eligible: list[StockScore] = []
     for stock in stocks:
         if profile.non_payer_dividend == "exclude" and not stock.is_payer:
             leave_out(stock, "non_payer")
@@ -217,7 +232,21 @@ def rank_profile(
             if traps:
                 leave_out(stock, "dividend_trap", ", ".join(traps))
                 continue
+        eligible.append(stock)
+
+    # decision 11: compare dividend metrics only among the stocks of this profile
+    overrides: dict[str, dict[str, MetricRank]] = defaultdict(dict)
+    dividend_metrics = config.ranking.factors["dividend"]
+    if profile.dividend_peers == "eligible":
+        for metric, direction in dividend_metrics.items():
+            for key, rank in rank_metric(eligible, metric, direction, config).items():
+                overrides[key][metric] = rank
+
+    scored: list[tuple[float, str, dict[str, float], dict[str, float | None]]] = []
+    for stock in eligible:
         factors = dict(stock.factors)
+        if stock.key in overrides:
+            factors["dividend"] = _factor_score(overrides[stock.key], dividend_metrics)
         if factors.get("dividend") is None and not stock.is_payer:
             if profile.non_payer_dividend == "lowest":
                 factors["dividend"] = 0.0
@@ -231,11 +260,12 @@ def rank_profile(
         weight_sum = sum(used.values()) or total
         weights = {f: w / weight_sum for f, w in used.items()}
         score = sum(weights[f] * float(factors[f]) for f in weights)  # type: ignore[arg-type]
-        scored.append((score, stock.key, weights))
+        scored.append((score, stock.key, weights, factors))
 
     scored.sort(key=lambda item: (-round(item[0], 9), item[1]))
-    ranked = [ProfileResult(profile_key, key, i + 1, score, weights)
-              for i, (score, key, weights) in enumerate(scored)]
+    ranked = [ProfileResult(profile_key, key, i + 1, score, weights, factors=factors,
+                            metrics=overrides.get(key, {}))
+              for i, (score, key, weights, factors) in enumerate(scored)]
     return ranked + sorted(excluded, key=lambda r: r.key)
 
 
@@ -261,7 +291,10 @@ def score_run(run_id: int, config: ScannerConfig, db_path: Path | None = None) -
         for s in stocks
     ], [
         store.RankingRow(profile=r.profile, key=r.key, rank=r.rank, score=r.score,
-                         weights=r.weights, excluded=r.excluded, detail=r.detail)
+                         weights=r.weights, excluded=r.excluded, detail=r.detail,
+                         factors=r.factors,
+                         metrics={m: (v.value, v.percentile, v.level, v.group_size)
+                                  for m, v in r.metrics.items()})
         for r in results
     ], db_path)
     return ScoringSummary(run_id=run_id, scored=len(stocks), profiles=counts)

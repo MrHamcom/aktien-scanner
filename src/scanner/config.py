@@ -63,6 +63,8 @@ class Ranking(_Strict):
     peer_group: list[Literal["sector", "region"]]
     min_peer_group_size: int = Field(ge=2)
     fallback_peer_group: list[Literal["sector", "region"]]
+    # decision 10: EBIT and FCF of the value factor averaged over this many annual reports
+    value_years: int = Field(default=1, ge=1, le=4)
     # factor -> metric -> direction ("higher" or "lower" is better)
     factors: dict[str, dict[str, Literal["higher", "lower"]]]
     # flags that count as a dividend trap (excluded in profiles with exclude_dividend_traps)
@@ -87,6 +89,9 @@ class Profile(_Strict):
     non_payer_dividend: Literal["redistribute", "lowest", "exclude"]
     min_years_without_cut: int = Field(default=0, ge=0)
     exclude_dividend_traps: bool = False
+    # decision 11: rank dividend metrics among all payers of the peer group ("all_payers") or
+    # only among the stocks that pass this profile's filters ("eligible")
+    dividend_peers: Literal["all_payers", "eligible"] = "all_payers"
 
     @field_validator("weights")
     @classmethod
@@ -126,6 +131,7 @@ class ValidationRules(_Strict):
     min_piotroski_signals: int = Field(ge=1, le=9)
     min_name_similarity: float = Field(ge=0, le=1)
     max_plausible_value_yield: float = Field(default=1.0, gt=0)
+    min_share_count_ratio: float = Field(default=0.5, gt=0, le=1)
     name_confirmed: list[str] = Field(default_factory=list)
 
 

@@ -61,6 +61,7 @@ REASON_TEXT = {
     "cash_missing": "Kassenbestand fehlt",
     "fcf_missing": "Free Cashflow fehlt",
     "ev_nonpositive": "Unternehmenswert ≤ 0",
+    "shares_inconsistent": "Aktienanzahl bei Yahoo viel kleiner als im Jahresabschluss",
     "debt_inconsistent": "Schulden-Zeilen widersprüchlich (Total Debt zu klein)",
     "value_implausible": "Gewinn- oder FCF-Rendite über 100 % (Einheit/Währung?)",
     "roic_inputs_missing": "Werte für ROIC fehlen",

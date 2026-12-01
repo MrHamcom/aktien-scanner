@@ -145,9 +145,17 @@ def test_dividend_profile_filters() -> None:
     assert by_key["B"].excluded == "dividend_trap"         # flag dividend_cut
     assert by_key["B"].detail == "dividend_cut"
     assert by_key["A"].rank == 1                           # altman_z_low is no dividend trap
-    # .2*87.5 + .3*87.5 + .1*87.5 + .4*81.25 = 85.0
-    assert by_key["A"].score == pytest.approx(85.0)
+    # decision 11: dividend metrics compared only among profile members -> A alone scores 50
+    # in each; .2*87.5 + .3*87.5 + .1*87.5 + .4*50 = 72.5
+    assert by_key["A"].factors["dividend"] == pytest.approx(50.0)
+    assert by_key["A"].metrics["dividend_streak"].group_size == 1
+    assert by_key["A"].score == pytest.approx(72.5)
     assert [r.key for r in ranked if r.rank] == ["A"]
+    # compared with all payers (A, B, D) instead, A had 81.25 -> .4*81.25 + 52.5 = 85.0
+    all_payers = config.profiles["dividend"].model_copy(update={"dividend_peers": "all_payers"})
+    old = {r.key: r for r in rank_profile(stocks, "dividend", all_payers, config)}
+    assert old["A"].score == pytest.approx(85.0)
+    assert old["A"].metrics == {}
 
 
 def test_lowest_option_scores_non_payers_zero() -> None:
@@ -260,3 +268,31 @@ def test_report_ranking_and_csv(tmp_path: Path) -> None:
     assert detail is not None and detail.rankings["dividend"].rank == 1
     assert detail.ranked_counts == {"overall": 4, "dividend": 1}
     assert report.stock_detail(run_id, "nope", config, db) is None
+
+
+def test_selection_effect_removed_for_dividend_profile() -> None:
+    """Two regions: in EM only the eligible payer has a long streak, in NA all payers do.
+    Compared with all payers, the EM payer looks far better; among eligible stocks both
+    regions are judged by the same standard (decision 11)."""
+    config = _config(min_group=2)
+    rows, entries = [], {}
+    for i, streak in enumerate([1, 1, 2, 8]):          # EM: one reliable payer
+        key = f"EM{i}"
+        rows.append(_row(key, **_payer(0.03, streak, 0.02, 0.5)))
+        entries[key] = _entry(key, region="Emerging Markets", country="China")
+    for i, streak in enumerate([8, 10, 12, 14]):       # NA: all reliable payers
+        key = f"NA{i}"
+        rows.append(_row(key, **_payer(0.03, streak, 0.02, 0.5)))
+        entries[key] = _entry(key, region="North America", country="United States")
+    stocks = score_stocks(rows, entries, config)
+    em3 = next(s for s in stocks if s.key == "EM3")
+    na0 = next(s for s in stocks if s.key == "NA0")
+    assert em3.metrics["dividend_streak"].percentile == pytest.approx(87.5)  # vs. all payers
+    assert na0.metrics["dividend_streak"].percentile == pytest.approx(12.5)
+    by_key = {r.key: r for r in rank_profile(stocks, "dividend", config.profiles["dividend"],
+                                             config)}
+    # among eligible stocks EM3 (8 years) is alone in its region -> fallback to the sector
+    # (streaks 8, 8, 10, 12, 14): 8 years is now the bottom, as for NA0 in its region
+    assert by_key["EM3"].metrics["dividend_streak"].percentile == pytest.approx(20.0)
+    assert by_key["EM3"].metrics["dividend_streak"].level == LEVEL_FALLBACK
+    assert by_key["NA0"].metrics["dividend_streak"].percentile == pytest.approx(12.5)

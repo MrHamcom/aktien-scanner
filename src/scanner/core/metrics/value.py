@@ -1,4 +1,9 @@
-"""Value factor: earnings yield (EBIT / enterprise value) and free-cash-flow yield."""
+"""Value factor: earnings yield (EBIT / enterprise value) and free-cash-flow yield.
+
+Decision 10 (01.12.2026): EBIT and free cash flow are averaged over the last `years` annual
+reports (configured: 3), so a single peak year of a cyclical company (memory chips, container
+shipping) does not make it look cheap. Enterprise value and market cap stay current.
+"""
 
 from __future__ import annotations
 
@@ -15,8 +20,16 @@ from scanner.core.metrics.common import (
 from scanner.core.metrics.inputs import StockInputs
 
 
+def _average(values: list[float | None]) -> tuple[float | None, int]:
+    """Mean of the reported years (the latest must be reported) and how many were used."""
+    if not values or values[0] is None:
+        return None, 0
+    known = [v for v in values if v is not None]
+    return sum(known) / len(known), len(known)
+
+
 def compute(s: StockInputs, market_cap_eur: float | None,
-            rules: ValidationRules | None = None) -> MetricResult:
+            rules: ValidationRules | None = None, years: int = 1) -> MetricResult:
     r = MetricResult()
     f_fx = s.financial_to_eur()
     if f_fx is None:
@@ -24,6 +37,11 @@ def compute(s: StockInputs, market_cap_eur: float | None,
         return r
 
     ebit = s.income.value(EBIT)
+    ebit_avg, ebit_years = _average([s.income.value(EBIT, y) for y in range(years)])
+    fcf_avg, fcf_years = _average([free_cash_flow(s.cashflow, y) for y in range(years)])
+    if years > 1 and ebit_avg is not None and fcf_avg is not None and min(
+            ebit_years, fcf_years) < years:
+        r.flags.append("value_history_short")
     debt, debt_note = total_debt(s.balance)
     cash = s.balance.value(CASH)
     minority = s.balance.value(MINORITY_INTEREST) or 0.0
@@ -51,8 +69,10 @@ def compute(s: StockInputs, market_cap_eur: float | None,
 
     r.values["ebit_eur"] = ebit * f_fx if ebit is not None else None
     r.values["fcf_eur"] = fcf * f_fx if fcf is not None else None
-    r.values["earnings_yield"] = ratio(r.values["ebit_eur"], ev)
-    r.values["fcf_yield"] = ratio(r.values["fcf_eur"], market_cap_eur)
+    r.values["ebit_avg_eur"] = ebit_avg * f_fx if ebit_avg is not None else None
+    r.values["fcf_avg_eur"] = fcf_avg * f_fx if fcf_avg is not None else None
+    r.values["earnings_yield"] = ratio(r.values["ebit_avg_eur"], ev)
+    r.values["fcf_yield"] = ratio(r.values["fcf_avg_eur"], market_cap_eur)
     limit = rules.max_plausible_value_yield if rules else None
     if limit is not None:
         for name in ("earnings_yield", "fcf_yield"):

@@ -10,7 +10,8 @@ from scanner.core.validate import RATED, Evaluation, evaluate, name_similarity
 def test_example_company_is_rated(config) -> None:
     ev = evaluate(company(), config)
     assert ev.rated, (ev.status, ev.reason, ev.detail)
-    assert ev.metrics["earnings_yield"] == pytest.approx(150 / 2200)
+    # decision 10: EBIT averaged over the reported years (150 and 120) -> 135 / 2200
+    assert ev.metrics["earnings_yield"] == pytest.approx(135 / 2200)
 
 
 def test_missing_dataset_excludes_first(config) -> None:

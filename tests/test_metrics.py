@@ -317,3 +317,39 @@ def test_debt_from_parts_when_total_debt_row_missing(config) -> None:
     r = value.compute(company(balance=balance), 2000 * M, config.validation)
     assert r.values["enterprise_value_eur"] == pytest.approx((2000 + 300 - 100) * M)
     assert "debt_from_parts" in r.flags and not r.issues
+
+
+def test_value_uses_three_year_average(config) -> None:
+    # decision 10: EBIT 150/120/90 -> 120; FCF 120/100/100 -> 106.67; EV stays 2200
+    income = company_income(EBIT=[150 * M, 120 * M, 90 * M])
+    r = value.compute(company(income=income), 2000 * M, config.validation, years=3)
+    assert r.values["ebit_eur"] == pytest.approx(150 * M)          # latest year kept
+    assert r.values["earnings_yield"] == pytest.approx(120 / 2200)
+    assert r.values["fcf_yield"] == pytest.approx(320 / 3 / 2000)
+    assert "value_history_short" not in r.flags
+
+
+def test_value_average_with_shorter_history_is_flagged(config) -> None:
+    # only two EBIT years reported: mean of those, flagged
+    r = value.compute(company(), 2000 * M, config.validation, years=3)
+    assert r.values["earnings_yield"] == pytest.approx(135 / 2200)
+    assert "value_history_short" in r.flags
+
+
+def test_value_average_needs_latest_year(config) -> None:
+    income = company_income(EBIT=[None, 120 * M])
+    r = value.compute(company(income=income), 2000 * M, config.validation, years=3)
+    assert "ebit_missing" in [i.code for i in r.issues]
+    assert r.values["earnings_yield"] is None
+
+
+def test_share_count_far_below_annual_report_fails_closed(config) -> None:
+    # COSCO Shipping: Yahoo 5.3 bn shares, annual report 15.4 bn -> market cap far too low
+    info = {"impliedSharesOutstanding": 40 * M, "marketCap": 800 * M}
+    r = market.compute(company(info=info), config.validation, 20)
+    assert "shares_inconsistent" in [i.code for i in r.issues]
+    # an ADR (quoted in USD, reporting in CNY) may show fewer depositary shares
+    adr = company(info={**info, "currency": "USD", "financialCurrency": "CNY"},
+                  hist=history(currency="USD"), fx={"USD": 0.9, "CNY": 0.13})
+    assert "shares_inconsistent" not in [i.code for i in
+                                         market.compute(adr, config.validation, 20).issues]

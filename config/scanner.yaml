@@ -55,6 +55,9 @@ ranking:
   peer_group: [sector, region]
   min_peer_group_size: 10
   fallback_peer_group: [sector]
+  # Decision 10 (01.12.2026): EBIT/EV and FCF yield use the mean of the last 3 annual reports
+  # (peak years of cyclical companies no longer make them look cheap)
+  value_years: 3
   # Factor score = mean of the percentile ranks of its metrics (concept, sections 3 and 4).
   # Dividend metrics are ranked among dividend payers only.
   factors:
@@ -84,6 +87,9 @@ profiles:
     non_payer_dividend: exclude
     min_years_without_cut: 5
     exclude_dividend_traps: true
+    # Decision 11 (01.12.2026): dividend metrics ranked only among stocks passing the filters
+    # above, so reliable payers are compared with each other (no selection effect)
+    dividend_peers: eligible
 
 dividend:
   trap_yield_above: 0.10
@@ -105,6 +111,7 @@ validation:
   min_piotroski_signals: 7          # of 9 signals must be computable
   min_name_similarity: 0.34         # iShares name vs. Yahoo name (guards wrong tickers)
   max_plausible_value_yield: 1.0    # EBIT/EV or FCF yield above 100 %: unit/currency error
+  min_share_count_ratio: 0.5        # Yahoo shares below half of the annual report (local listing)
   name_confirmed:                   # checked by hand: renamed companies, ticker is right
     - 000988.SZ    # Huagong Tech -> HGTECH
     - 603993.SS    # China Molybdenum -> CMOC Group

@@ -12,7 +12,7 @@ import sqlite3
 import zlib
 from collections.abc import Iterable, Iterator
 from contextlib import contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -108,6 +108,8 @@ CREATE TABLE IF NOT EXISTS rankings (
     weights         TEXT    NOT NULL,   -- JSON: effective factor weights (sum 1)
     excluded        TEXT,               -- reason code if not part of the profile
     detail          TEXT,
+    factors         TEXT,               -- JSON: factor scores used in this profile
+    metrics         TEXT,               -- JSON: profile-specific metric ranks (decision 11)
     PRIMARY KEY (run_id, profile, key)
 );
 CREATE INDEX IF NOT EXISTS rankings_rank ON rankings(run_id, profile, rank);
@@ -120,6 +122,8 @@ RUN_COLUMNS: dict[str, str] = {
     "done_items": "INTEGER",
     "requests": "INTEGER",
 }
+
+RANKING_COLUMNS: dict[str, str] = {"factors": "TEXT", "metrics": "TEXT"}
 
 # Failure reasons that are final for a run; other failures are retried when a run is resumed.
 FINAL_REASONS = {"no_data", "ticker_not_found"}
@@ -161,10 +165,11 @@ def _now() -> str:
 
 
 def _migrate(conn: sqlite3.Connection) -> None:
-    existing = {row[1] for row in conn.execute("PRAGMA table_info(runs)")}
-    for column, kind in RUN_COLUMNS.items():
-        if column not in existing:
-            conn.execute(f"ALTER TABLE runs ADD COLUMN {column} {kind}")
+    for table, columns in (("runs", RUN_COLUMNS), ("rankings", RANKING_COLUMNS)):
+        existing = {row[1] for row in conn.execute(f"PRAGMA table_info({table})")}
+        for column, kind in columns.items():
+            if column not in existing:
+                conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {kind}")
 
 
 @contextmanager
@@ -514,6 +519,9 @@ class RankingRow:
     weights: dict[str, float]
     excluded: str | None
     detail: str | None
+    factors: dict[str, float | None] = field(default_factory=dict)
+    metrics: dict[str, tuple[float | None, float | None, str | None, int]] = field(
+        default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -534,10 +542,10 @@ def save_scores(run_id: int, config_version: int, scores: list[ScoreRow],
             [(run_id, r.key, json.dumps(r.factors), json.dumps(r.metrics)) for r in scores],
         )
         conn.executemany(
-            "INSERT INTO rankings (run_id, profile, key, rank, score, weights, excluded, detail)"
-            " VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+            "INSERT INTO rankings (run_id, profile, key, rank, score, weights, excluded, detail,"
+            " factors, metrics) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             [(run_id, r.profile, r.key, r.rank, r.score, json.dumps(r.weights), r.excluded,
-              r.detail) for r in rankings],
+              r.detail, json.dumps(r.factors), json.dumps(r.metrics)) for r in rankings],
         )
         conn.execute("INSERT INTO scorings (run_id, config_version, scored_at) VALUES (?, ?, ?)",
                      (run_id, config_version, _now()))
@@ -563,10 +571,16 @@ def get_scores(run_id: int, db_path: Path | None = None) -> dict[str, ScoreRow]:
     return result
 
 
+def _ranking_row(r: tuple[Any, ...]) -> RankingRow:
+    return RankingRow(profile=r[0], key=r[1], rank=r[2], score=r[3], weights=json.loads(r[4]),
+                      excluded=r[5], detail=r[6], factors=json.loads(r[7] or "{}"),
+                      metrics={m: tuple(v) for m, v in json.loads(r[8] or "{}").items()})
+
+
 def get_rankings(run_id: int, profile: str | None = None,
                  db_path: Path | None = None) -> list[RankingRow]:
-    query = ("SELECT profile, key, rank, score, weights, excluded, detail FROM rankings"
-             " WHERE run_id = ?")
+    query = ("SELECT profile, key, rank, score, weights, excluded, detail, factors, metrics"
+             " FROM rankings WHERE run_id = ?")
     params: list[Any] = [run_id]
     if profile is not None:
         query += " AND profile = ?"
@@ -574,8 +588,7 @@ def get_rankings(run_id: int, profile: str | None = None,
     query += " ORDER BY profile, rank IS NULL, rank, key"
     with connect(db_path) as conn:
         rows = conn.execute(query, params).fetchall()
-    return [RankingRow(profile=r[0], key=r[1], rank=r[2], score=r[3], weights=json.loads(r[4]),
-                       excluded=r[5], detail=r[6]) for r in rows]
+    return [_ranking_row(r) for r in rows]
 
 
 def evaluated_runs(db_path: Path | None = None) -> list[int]:
@@ -603,11 +616,9 @@ def get_stock_rankings(run_id: int, key: str, db_path: Path | None = None
     """profile -> ranking row of one stock."""
     with connect(db_path) as conn:
         rows = conn.execute(
-            "SELECT profile, key, rank, score, weights, excluded, detail FROM rankings"
-            " WHERE run_id = ? AND key = ?", (run_id, key)).fetchall()
-    return {r[0]: RankingRow(profile=r[0], key=r[1], rank=r[2], score=r[3],
-                             weights=json.loads(r[4]), excluded=r[5], detail=r[6])
-            for r in rows}
+            "SELECT profile, key, rank, score, weights, excluded, detail, factors, metrics"
+            " FROM rankings WHERE run_id = ? AND key = ?", (run_id, key)).fetchall()
+    return {r[0]: _ranking_row(r) for r in rows}
 
 
 def ranked_counts(run_id: int, db_path: Path | None = None) -> dict[str, int]:

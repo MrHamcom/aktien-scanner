@@ -56,6 +56,16 @@ def compute(s: StockInputs, rules: ValidationRules, window: int) -> MetricResult
         if age > rules.max_price_age_days:
             r.missing("price_stale", f"letzter Kurs {h.last_date.isoformat()}")
 
+    # Yahoo's share count far below the last annual report for a local listing (not an ADR,
+    # whose price is per depositary share): market cap and EV too low, yields far too high
+    # (COSCO Shipping 2026: 5.3 of 15.4 bn shares). Higher counts after splits or mergers make
+    # the stock look more expensive and are left alone.
+    reported = s.balance.value(SHARES, 0)
+    if shares and reported and main == s.financial_currency and (
+            shares < reported * rules.min_share_count_ratio):
+        r.missing("shares_inconsistent",
+                  f"Yahoo {shares / 1e6:,.0f} Mio. vs. Jahresabschluss {reported / 1e6:,.0f} Mio.")
+
     # share count jumps by more than a factor of 2 between annual reports -> data problem
     shares_now, shares_prev = s.balance.value(SHARES, 0), s.balance.value(SHARES, 1)
     jump = ratio(shares_now, shares_prev)

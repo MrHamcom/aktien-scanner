@@ -18,6 +18,7 @@ FLAG_TEXT = {
     "dividend_history_short": "Dividendenhistorie kurz",
     "debt_row_missing": "keine Schulden-Zeile (als 0 gewertet)",
     "debt_from_parts": "Schulden aus Einzelzeilen addiert",
+    "value_history_short": "Bewertung aus weniger als 3 Jahren gemittelt",
     "fcf_history_short": "Free-Cashflow-Historie kürzer als 3 Jahre",
     "altman_unavailable": "Altman-Z nicht berechenbar (Filter übersprungen)",
     "roic_capped": "Kapitalrendite begrenzt (mehr Kasse als Kapital)",
@@ -44,6 +45,8 @@ FLAG_HELP = {
                         "Die Verschuldung kann dadurch zu günstig erscheinen.",
     "debt_from_parts": "Yahoo liefert keine Zeile „Total Debt“; die Schulden wurden aus "
                        "langfristigen, kurzfristigen Schulden und Leasing addiert.",
+    "value_history_short": "Gewinn und Free Cashflow für die Bewertung werden über 3 Jahre "
+                           "gemittelt; hier lagen weniger Jahre vor.",
     "fcf_history_short": "Weniger als 3 Jahre Free Cashflow vorhanden; die Prüfung auf negativen "
                          "Free Cashflow ist nur eingeschränkt möglich.",
     "altman_unavailable": "Für den Altman-Z fehlen Werte (häufig die Gewinnrücklagen in "
@@ -59,8 +62,8 @@ FLAG_HELP = {
 
 # Metric label, value format. Formats: pct, pct2, spct (with sign), times, score, years
 METRICS: dict[str, tuple[str, str]] = {
-    "earnings_yield": ("Gewinnrendite (EBIT / Unternehmenswert)", "pct"),
-    "fcf_yield": ("Free-Cashflow-Rendite", "pct"),
+    "earnings_yield": ("Gewinnrendite (EBIT Ø 3 J. / Unternehmenswert)", "pct"),
+    "fcf_yield": ("Free-Cashflow-Rendite (Ø 3 J.)", "pct"),
     "roic": ("Kapitalrendite (ROIC)", "pct"),
     "piotroski": ("Piotroski F-Score (0–9)", "score"),
     "net_debt_to_ebitda": ("Nettoverschuldung / EBITDA", "times"),
