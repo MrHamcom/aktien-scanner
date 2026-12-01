@@ -109,7 +109,7 @@ def evaluate(
     m = market.compute(s, rules, config.universe_rule.avg_daily_value_window_days)
     result.merge(m)
     market_cap = m.values.get("market_cap_eur")
-    result.merge(value.compute(s, market_cap))
+    result.merge(value.compute(s, market_cap, rules))
     result.merge(quality.compute(s, market_cap, rules))
     result.merge(momentum.compute(s))
     result.merge(dividend.compute(s, config.dividend))

@@ -125,6 +125,7 @@ class ValidationRules(_Strict):
     max_market_cap_deviation: float = Field(gt=0)
     min_piotroski_signals: int = Field(ge=1, le=9)
     min_name_similarity: float = Field(ge=0, le=1)
+    max_plausible_value_yield: float = Field(default=1.0, gt=0)
     name_confirmed: list[str] = Field(default_factory=list)
 
 

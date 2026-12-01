@@ -104,6 +104,7 @@ validation:
   max_market_cap_deviation: 0.5     # Yahoo market cap vs. price x shares
   min_piotroski_signals: 7          # of 9 signals must be computable
   min_name_similarity: 0.34         # iShares name vs. Yahoo name (guards wrong tickers)
+  max_plausible_value_yield: 1.0    # EBIT/EV or FCF yield above 100 %: unit/currency error
   name_confirmed:                   # checked by hand: renamed companies, ticker is right
     - 000988.SZ    # Huagong Tech -> HGTECH
     - 603993.SS    # China Molybdenum -> CMOC Group

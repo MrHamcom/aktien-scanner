@@ -17,6 +17,7 @@ FLAG_TEXT = {
     "dividend_share_funded": "Aktienanzahl steigt trotz Dividende",
     "dividend_history_short": "Dividendenhistorie kurz",
     "debt_row_missing": "keine Schulden-Zeile (als 0 gewertet)",
+    "debt_from_parts": "Schulden aus Einzelzeilen addiert",
     "fcf_history_short": "Free-Cashflow-Historie kürzer als 3 Jahre",
     "altman_unavailable": "Altman-Z nicht berechenbar (Filter übersprungen)",
     "roic_capped": "Kapitalrendite begrenzt (mehr Kasse als Kapital)",
@@ -41,6 +42,8 @@ FLAG_HELP = {
                               "Neuzugang); Rendite aus den letzten 12 Monaten geschätzt.",
     "debt_row_missing": "Yahoo liefert keine Schulden-Zeile; die Schulden wurden als 0 gewertet. "
                         "Die Verschuldung kann dadurch zu günstig erscheinen.",
+    "debt_from_parts": "Yahoo liefert keine Zeile „Total Debt“; die Schulden wurden aus "
+                       "langfristigen, kurzfristigen Schulden und Leasing addiert.",
     "fcf_history_short": "Weniger als 3 Jahre Free Cashflow vorhanden; die Prüfung auf negativen "
                          "Free Cashflow ist nur eingeschränkt möglich.",
     "altman_unavailable": "Für den Altman-Z fehlen Werte (häufig die Gewinnrücklagen in "

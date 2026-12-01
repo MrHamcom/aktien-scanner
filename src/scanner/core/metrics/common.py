@@ -62,6 +62,31 @@ def ratio(numerator: float | None, denominator: float | None) -> float | None:
     return numerator / denominator
 
 
+# Financial debt without leases; Total Debt must be at least their sum
+FINANCIAL_DEBT_PARTS = (("Long Term Debt",), ("Current Debt",))
+LEASES = ("Capital Lease Obligations",)
+
+
+def total_debt(balance, year: int = 0) -> tuple[float | None, str | None]:
+    """Total debt of a year and a note on how it was obtained.
+
+    Returns (debt, note): note None = reported Total Debt; "debt_from_parts" = no Total Debt
+    row, sum of long-term, current debt and leases; "debt_row_missing" = no debt rows at all
+    (counted as 0); "debt_inconsistent" = Total Debt smaller than its financial parts (Yahoo
+    sometimes reports only the leases) – debt is None then and the stock fails closed.
+    """
+    debt = balance.value(TOTAL_DEBT, year)
+    parts = [balance.value(p, year) for p in FINANCIAL_DEBT_PARTS]
+    financial = sum(p for p in parts if p is not None)
+    if debt is None and financial > 0:
+        return financial + (balance.value(LEASES, year) or 0.0), "debt_from_parts"
+    if debt is None:
+        return 0.0, "debt_row_missing"
+    if financial > 0 and debt < financial * 0.98:
+        return None, "debt_inconsistent"
+    return debt, None
+
+
 def free_cash_flow(cashflow, year: int = 0) -> float | None:
     """Operating cash flow plus capital expenditure (capex is negative in Yahoo data)."""
     ocf = cashflow.value(OPERATING_CASH_FLOW, year)

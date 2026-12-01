@@ -27,6 +27,7 @@ from scanner.core.metrics.common import (
     MetricResult,
     free_cash_flow,
     ratio,
+    total_debt,
 )
 from scanner.core.metrics.inputs import StockInputs
 
@@ -48,7 +49,7 @@ def roic(s: StockInputs) -> tuple[float | None, str | None]:
     """NOPAT / invested capital (debt + equity - cash), latest year. Returns (value, issue)."""
     ebit = s.income.value(EBIT)
     equity = s.balance.value(EQUITY)
-    debt = s.balance.value(TOTAL_DEBT) or 0.0
+    debt = total_debt(s.balance)[0] or 0.0
     cash = s.balance.value(CASH)
     if ebit is None or equity is None or cash is None:
         return None, "roic_inputs_missing"
@@ -111,7 +112,7 @@ def piotroski(s: StockInputs) -> tuple[float | None, int, list[str]]:
 
 
 def net_debt_to_ebitda(s: StockInputs) -> float | None:
-    debt = s.balance.value(TOTAL_DEBT) or 0.0
+    debt = total_debt(s.balance)[0] or 0.0
     cash = s.balance.value(CASH)
     ebitda = s.income.value(EBITDA)
     if cash is None or ebitda is None:

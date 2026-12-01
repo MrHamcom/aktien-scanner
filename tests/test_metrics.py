@@ -292,3 +292,28 @@ def test_statement_keeps_periods_when_core_row_is_absent() -> None:
     st = Statement({"periods": ["2026-06-30"], "items": ["FreeCashFlow"], "values": [[5.0]]},
                    ("Operating Cash Flow",))
     assert st.periods == ["2026-06-30"]
+
+
+def test_total_debt_below_financial_debt_fails_closed(config) -> None:
+    # Yahoo reported only leases as Total Debt (Carrefour 2025): 5.26 < 7.04 + 3.29
+    balance = company_balance(**{"Total Debt": [5260 * M], "Long Term Debt": [7040 * M],
+                                 "Current Debt": [3290 * M]})
+    r = value.compute(company(balance=balance), 2000 * M, config.validation)
+    assert [i.code for i in r.issues] == ["debt_inconsistent"]
+
+
+def test_implausible_value_yield_fails_closed(config) -> None:
+    # statements in THB labelled USD (PTTEP): EBIT far above the enterprise value
+    income = company_income(EBIT=[5000 * M, 120 * M])
+    r = value.compute(company(income=income), 2000 * M, config.validation)
+    assert [i.code for i in r.issues] == ["value_implausible"]
+    assert not value.compute(company(), 2000 * M, config.validation).issues
+
+
+def test_debt_from_parts_when_total_debt_row_missing(config) -> None:
+    # Exxon 2025: no Total Debt row, but long-term and current debt are reported
+    balance = company_balance(**{"Total Debt": [None], "Long Term Debt": [250 * M],
+                                 "Current Debt": [30 * M], "Capital Lease Obligations": [20 * M]})
+    r = value.compute(company(balance=balance), 2000 * M, config.validation)
+    assert r.values["enterprise_value_eur"] == pytest.approx((2000 + 300 - 100) * M)
+    assert "debt_from_parts" in r.flags and not r.issues

@@ -61,6 +61,8 @@ REASON_TEXT = {
     "cash_missing": "Kassenbestand fehlt",
     "fcf_missing": "Free Cashflow fehlt",
     "ev_nonpositive": "Unternehmenswert ≤ 0",
+    "debt_inconsistent": "Schulden-Zeilen widersprüchlich (Total Debt zu klein)",
+    "value_implausible": "Gewinn- oder FCF-Rendite über 100 % (Einheit/Währung?)",
     "roic_inputs_missing": "Werte für ROIC fehlen",
     "invested_capital_nonpositive": "Investiertes Kapital ≤ 0",
     "piotroski_incomplete": "Piotroski nicht berechenbar",
